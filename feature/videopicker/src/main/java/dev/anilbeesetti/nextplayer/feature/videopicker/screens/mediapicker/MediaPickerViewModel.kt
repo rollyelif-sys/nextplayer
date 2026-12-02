@@ -212,7 +212,10 @@ class MediaPickerViewModel(
                             it.copy(
                                 albumGalleryData = gallery,
                                 mediaDataState = DataState.Success(
-                                    value = MediaHolder(videos = allVideos),
+                                    value = MediaHolder(
+                                        folders = emptyList(),
+                                        videos = allVideos,
+                                    ),
                                 ),
                             )
                         }
@@ -224,7 +227,10 @@ class MediaPickerViewModel(
                         stateInternal.update {
                             it.copy(
                                 mediaDataState = DataState.Success(
-                                    value = MediaHolder(videos = albumVideos),
+                                    value = MediaHolder(
+                                        folders = emptyList(),
+                                        videos = albumVideos,
+                                    ),
                                 ),
                             )
                         }
