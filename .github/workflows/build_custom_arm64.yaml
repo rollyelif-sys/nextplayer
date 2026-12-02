@@ -1,18 +1,28 @@
-name: Build 播放器.C (arm64-v8a)
+name: Build & Release 播放器.C (arm64-v8a)
 
 on:
   push:
     branches: [ feat/custom ]
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: '发行版版本号（例如 v1.0.0；留空则仅上传构建产物，不发布 Release）'
+        required: false
+        default: ''
+        type: string
       build_type:
-        description: '构建类型（debug 更快；release-with-debug-signing 体积更小更流畅）'
+        description: '构建类型（release-with-debug-signing 体积更小更流畅；debug 编译更快）'
         required: true
-        default: 'debug'
+        default: 'release-with-debug-signing'
         type: choice
         options:
-          - debug
           - release-with-debug-signing
+          - debug
+
+permissions:
+  contents: write
 
 concurrency:
   group: custom-arm64-${{ github.ref }}
@@ -38,27 +48,67 @@ jobs:
           validate-wrappers: true
           gradle-home-cache-cleanup: true
 
-      - name: Determine Gradle task and APK path
+      - name: Determine build and release config
         id: build_config
         shell: bash
         run: |
-          BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            BUILD_TYPE="${{ inputs.build_type }}"
+            RELEASE_TAG="${{ inputs.release_tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            BUILD_TYPE="release-with-debug-signing"
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
+          else
+            BUILD_TYPE="debug"
+            RELEASE_TAG=""
+          fi
+
           if [ "$BUILD_TYPE" = "release-with-debug-signing" ]; then
             echo "task=:app:assembleRelease-with-debug-signing" >> "$GITHUB_OUTPUT"
-            echo "apk_path=app/build/outputs/apk/release-with-debug-signing/app-arm64-v8a-release-with-debug-signing.apk" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=player-c-arm64-v8a-release.apk" >> "$GITHUB_OUTPUT"
+            echo "raw_apk=app/build/outputs/apk/release-with-debug-signing/app-arm64-v8a-release-with-debug-signing.apk" >> "$GITHUB_OUTPUT"
           else
             echo "task=:app:assembleDebug" >> "$GITHUB_OUTPUT"
-            echo "apk_path=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=player-c-arm64-v8a-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "raw_apk=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk" >> "$GITHUB_OUTPUT"
           fi
+
+          echo "build_type=$BUILD_TYPE" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=PlayerC-arm64-v8a.apk" >> "$GITHUB_OUTPUT"
 
       - name: Build arm64-v8a APK
         run: ./gradlew ${{ steps.build_config.outputs.task }}
 
-      - name: Upload arm64-v8a APK
+      - name: Prepare renamed APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "${{ steps.build_config.outputs.raw_apk }}" "dist/${{ steps.build_config.outputs.apk_name }}"
+          ls -lh dist/
+
+      - name: Upload arm64-v8a APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.build_config.outputs.artifact_name }}
-          path: ${{ steps.build_config.outputs.apk_path }}
+          name: PlayerC-arm64-v8a-${{ steps.build_config.outputs.build_type }}
+          path: dist/${{ steps.build_config.outputs.apk_name }}
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.build_config.outputs.release_tag != ''
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.build_config.outputs.release_tag }}
+          name: 播放器.C ${{ steps.build_config.outputs.release_tag }}
+          body: |
+            ## 播放器.C ${{ steps.build_config.outputs.release_tag }}
+
+            - 系统相册风格分组首页（常用 / 更多相册，3 列 1:1 大圆角封面卡片）
+            - 3 列紧凑相册视频网格，支持排序与当前相册顺序连播
+            - 保留原版 Media3 / ExoPlayer 播放内核
+            - 构建模式：`${{ steps.build_config.outputs.build_type }}`（arm64-v8a）
+
+            直接下载下方 `PlayerC-arm64-v8a.apk` 安装即可（可与原版 Next Player 共存）。
+          files: dist/${{ steps.build_config.outputs.apk_name }}
+          draft: false
+          prerelease: false
