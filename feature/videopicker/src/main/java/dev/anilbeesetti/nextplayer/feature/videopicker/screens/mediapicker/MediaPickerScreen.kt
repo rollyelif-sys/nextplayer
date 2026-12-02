@@ -1,8 +1,6 @@
 package dev.anilbeesetti.nextplayer.feature.videopicker.screens.mediapicker
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
@@ -40,7 +38,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -99,7 +96,6 @@ import dev.anilbeesetti.nextplayer.core.model.Video
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.base.DataState
 import dev.anilbeesetti.nextplayer.core.ui.components.BindTopLevelBottomBarVisible
-import dev.anilbeesetti.nextplayer.core.ui.components.BindTopLevelFab
 import dev.anilbeesetti.nextplayer.core.ui.components.CancelButton
 import dev.anilbeesetti.nextplayer.core.ui.components.LocalNavigationBottomPadding
 import dev.anilbeesetti.nextplayer.core.ui.components.MediaInfoDialog
@@ -108,7 +104,6 @@ import dev.anilbeesetti.nextplayer.core.ui.components.NextOutlinedTextField
 import dev.anilbeesetti.nextplayer.core.ui.components.NextTopAppBar
 import dev.anilbeesetti.nextplayer.core.ui.components.RenameDialog
 import dev.anilbeesetti.nextplayer.core.ui.components.TextIconToggleButton
-import dev.anilbeesetti.nextplayer.core.ui.components.TopLevelFabKey
 import dev.anilbeesetti.nextplayer.core.ui.components.rememberRestorableFocusState
 import dev.anilbeesetti.nextplayer.core.ui.components.thenIf
 import dev.anilbeesetti.nextplayer.core.ui.components.tvFocusRing
@@ -118,10 +113,11 @@ import dev.anilbeesetti.nextplayer.core.ui.extensions.copy
 import dev.anilbeesetti.nextplayer.core.ui.preview.DayNightPreview
 import dev.anilbeesetti.nextplayer.core.ui.preview.VideoPickerPreviewParameterProvider
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
+import dev.anilbeesetti.nextplayer.feature.videopicker.composables.AlbumGalleryView
+import dev.anilbeesetti.nextplayer.feature.videopicker.composables.AlbumSortDialog
+import dev.anilbeesetti.nextplayer.feature.videopicker.composables.AlbumVideoGridView
 import dev.anilbeesetti.nextplayer.feature.videopicker.composables.CenterCircularProgressBar
-import dev.anilbeesetti.nextplayer.feature.videopicker.composables.MediaView
 import dev.anilbeesetti.nextplayer.feature.videopicker.composables.NoVideosFound
-import dev.anilbeesetti.nextplayer.feature.videopicker.composables.QuickSettingsDialog
 import dev.anilbeesetti.nextplayer.feature.videopicker.composables.SelectionAction
 import dev.anilbeesetti.nextplayer.feature.videopicker.composables.vault.PinDotsIndicator
 import dev.anilbeesetti.nextplayer.feature.videopicker.composables.vault.PinKeypad
@@ -130,8 +126,6 @@ import dev.anilbeesetti.nextplayer.feature.videopicker.composables.vault.VaultPr
 import dev.anilbeesetti.nextplayer.feature.videopicker.screens.vault.VAULT_PIN_LENGTH
 import dev.anilbeesetti.nextplayer.feature.videopicker.state.SelectionItem
 import dev.anilbeesetti.nextplayer.feature.videopicker.state.rememberSelectionManager
-import dev.anilbeesetti.nextplayer.feature.videopicker.state.toSelectedFolder
-import dev.anilbeesetti.nextplayer.feature.videopicker.state.toSelectedVideo
 import kotlin.math.roundToInt
 
 @Composable
@@ -181,46 +175,12 @@ internal fun MediaPickerScreenContent(
         wasPermissionGranted = isPermissionGranted
     }
     val lazyGridState = rememberLazyGridState()
-    val selectVideoFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
-        onResult = { uri -> uri?.let { onAction(MediaPickerAction.OnPlayVideo(uri = it)) } },
-    )
 
-    var showQuickSettingsDialog by rememberSaveable { mutableStateOf(value = false) }
+    var showSortDialog by rememberSaveable { mutableStateOf(value = false) }
     var showRenameActionFor: Video? by rememberSaveable { mutableStateOf(value = null) }
     var showDeleteVideosConfirmation by rememberSaveable { mutableStateOf(value = false) }
 
-    val mediaHolder = (state.mediaDataState as? DataState.Success)?.value
-    val onFabClick = {
-        val selectedItem = state.recentlyPlayedVideo?.toSelectedVideo()
-            ?: mediaHolder?.folders?.firstOrNull()?.toSelectedFolder()
-            ?: mediaHolder?.videos?.firstOrNull()?.toSelectedVideo()
-
-        when (selectedItem) {
-            is SelectionItem.Video -> onAction(
-                MediaPickerAction.OnPlayVideo(selectedItem.uriString.toUri()),
-            )
-
-            is SelectionItem.Folder -> onAction(
-                MediaPickerAction.PlaySelectedItems(selectionItems = setOf(element = selectedItem)),
-            )
-
-            null -> selectVideoFileLauncher.launch(input = "video/*")
-        }
-    }
-
-    BindTopLevelBottomBarVisible(
-        visible =
-            state.folderName != null || !selectionManager.isInSelectionMode,
-    )
-
-    if (state.folderName == null) {
-        BindTopLevelFab(
-            key = TopLevelFabKey.MEDIA,
-            icon = NextIcons.Play,
-            onClick = onFabClick,
-        )
-    }
+    BindTopLevelBottomBarVisible(visible = false)
 
     val selectedItemsSize = selectionManager.selectionItems.size
     val totalItemsSize =
@@ -230,13 +190,19 @@ internal fun MediaPickerScreenContent(
         topBar = {
             NextTopAppBar(
                 title = {
-                    val titleText = (state.folderName ?: stringResource(R.string.app_name))
+                    val isHome = state.folderName == null
+                    val titleText = (state.folderName ?: "视频相册")
                         .takeIf { !selectionManager.isInSelectionMode } ?: ""
                     Text(
                         text = titleText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold.takeIf { state.folderName == null },
+                        style = if (isHome) {
+                            MaterialTheme.typography.headlineMedium
+                        } else {
+                            MaterialTheme.typography.titleLarge
+                        },
+                        fontWeight = if (isHome) FontWeight.Bold else FontWeight.SemiBold,
                     )
                 },
                 navigationIcon = {
@@ -309,7 +275,7 @@ internal fun MediaPickerScreenContent(
                                 },
                             )
                         }
-                    } else {
+                    } else if (state.folderName == null) {
                         IconButton(
                             onClick = { onAction(MediaPickerAction.OnSearchClick) },
                             modifier = topBarDownModifier.tvFocusRing(isTv = isTv),
@@ -320,21 +286,22 @@ internal fun MediaPickerScreenContent(
                             )
                         }
                         IconButton(
-                            onClick = { showQuickSettingsDialog = true },
-                            modifier = topBarDownModifier.tvFocusRing(isTv = isTv),
-                        ) {
-                            Icon(
-                                imageVector = NextIcons.DashBoard,
-                                contentDescription = stringResource(id = R.string.menu),
-                            )
-                        }
-                        IconButton(
                             onClick = { onAction(MediaPickerAction.OnSettingsClick) },
                             modifier = topBarDownModifier.tvFocusRing(isTv = isTv),
                         ) {
                             Icon(
                                 imageVector = NextIcons.Settings,
                                 contentDescription = stringResource(id = R.string.settings),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = { showSortDialog = true },
+                            modifier = topBarDownModifier.tvFocusRing(isTv = isTv),
+                        ) {
+                            Icon(
+                                imageVector = NextIcons.Reorder,
+                                contentDescription = stringResource(id = R.string.sort),
                             )
                         }
                     }
@@ -394,34 +361,12 @@ internal fun MediaPickerScreenContent(
                 onDeleteAction = { showDeleteVideosConfirmation = true },
             )
         },
-        floatingActionButton = {
-            if (state.folderName != null && !selectionManager.isInSelectionMode) {
-                FloatingActionButton(
-                    onClick = onFabClick,
-                    modifier = Modifier
-                        .tvFocusRing(shape = MaterialTheme.shapes.large)
-                        .focusProperties { if (isTv && hasMedia) up = focusState.requester },
-                    shape = MaterialTheme.shapes.large,
-                ) {
-                    Icon(
-                        imageVector = NextIcons.Play,
-                        contentDescription = stringResource(R.string.play),
-                    )
-                }
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.background,
     ) { scaffoldPadding ->
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(scaffoldPadding.copy(bottom = 0.dp))
-                .clip(
-                    shape = RoundedCornerShape(
-                        topStart = 24.dp,
-                        topEnd = 24.dp,
-                    ),
-                )
                 .background(MaterialTheme.colorScheme.background),
         ) {
             if (!permissionState.status.isGranted) {
@@ -449,28 +394,38 @@ internal fun MediaPickerScreenContent(
                             bottom =
                                 scaffoldPadding.calculateBottomPadding() + navigationBottomPadding,
                         )
-                        val mediaHolder = state.mediaDataState.value
-                        if (mediaHolder == null ||
-                            (mediaHolder.folders.isEmpty() && mediaHolder.videos.isEmpty())
-                        ) {
-                            NoVideosFound(contentPadding = updatedScaffoldPadding)
+                        if (state.folderName == null) {
+                            if (state.albumGalleryData.isEmpty) {
+                                NoVideosFound(contentPadding = updatedScaffoldPadding)
+                            } else {
+                                AlbumGalleryView(
+                                    galleryData = state.albumGalleryData,
+                                    onAlbumClick = { album ->
+                                        onAction(
+                                            MediaPickerAction.OnFolderClick(folderPath = album.id),
+                                        )
+                                    },
+                                    lazyGridState = lazyGridState,
+                                    contentPadding = updatedScaffoldPadding,
+                                )
+                            }
                         } else {
-                            MediaView(
-                                recentlyPlayedVideo = state.recentlyPlayedVideo,
-                                recentlyPlayedFolder = state.recentlyPlayedFolder,
-                                mediaHolder = mediaHolder,
-                                preferences = state.preferences,
-                                onFolderClick = {
-                                    onAction(MediaPickerAction.OnFolderClick(folderPath = it))
-                                },
-                                onVideoClick = {
-                                    onAction(MediaPickerAction.OnPlayVideo(uri = it))
-                                },
-                                selectionManager = selectionManager,
-                                lazyGridState = lazyGridState,
-                                focusState = focusState,
-                                contentPadding = updatedScaffoldPadding,
-                            )
+                            val videos = state.mediaDataState.value?.videos.orEmpty()
+                            if (videos.isEmpty()) {
+                                NoVideosFound(contentPadding = updatedScaffoldPadding)
+                            } else {
+                                AlbumVideoGridView(
+                                    videos = videos,
+                                    onVideoClick = { video ->
+                                        onAction(
+                                            MediaPickerAction.OnPlayVideoInAlbum(video = video),
+                                        )
+                                    },
+                                    selectionManager = selectionManager,
+                                    lazyGridState = lazyGridState,
+                                    contentPadding = updatedScaffoldPadding,
+                                )
+                            }
                         }
                     }
                     if (isTv) {
@@ -490,10 +445,10 @@ internal fun MediaPickerScreenContent(
         selectionManager.exitSelectionMode()
     }
 
-    if (showQuickSettingsDialog) {
-        QuickSettingsDialog(
+    if (showSortDialog) {
+        AlbumSortDialog(
             applicationPreferences = state.preferences,
-            onDismiss = { showQuickSettingsDialog = false },
+            onDismiss = { showSortDialog = false },
             updatePreferences = { onAction(MediaPickerAction.UpdateMenu(preferences = it)) },
         )
     }

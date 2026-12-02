@@ -8,7 +8,6 @@ import androidx.compose.runtime.Stable
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.viewModelScope
-import dev.anilbeesetti.nextplayer.core.common.extensions.prettyName
 import dev.anilbeesetti.nextplayer.core.common.service.system.SystemService
 import dev.anilbeesetti.nextplayer.core.common.storagePermission
 import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
@@ -36,8 +35,11 @@ import dev.anilbeesetti.nextplayer.core.model.findClosestFolder
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.base.DataState
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
+import dev.anilbeesetti.nextplayer.feature.videopicker.model.AlbumGalleryData
+import dev.anilbeesetti.nextplayer.feature.videopicker.model.buildAlbumGallery
+import dev.anilbeesetti.nextplayer.feature.videopicker.model.filterVideosForAlbum
+import dev.anilbeesetti.nextplayer.feature.videopicker.model.resolveAlbumDisplayName
 import dev.anilbeesetti.nextplayer.feature.videopicker.state.SelectionItem
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -76,6 +78,9 @@ class MediaPickerViewModel(
         val navigateUp: () -> Unit,
         val playVideo: (Uri) -> Unit,
         val playVideos: (List<Uri>) -> Unit,
+        val playVideoWithQueue: (uris: List<Uri>, startUri: Uri) -> Unit = { _, startUri ->
+            playVideo(startUri)
+        },
         val openFolder: (String) -> Unit,
         val openSettings: () -> Unit,
         val openSearch: () -> Unit,
@@ -86,7 +91,7 @@ class MediaPickerViewModel(
 
     private val stateInternal = MutableStateFlow(
         value = MediaPickerUiState(
-            folderName = folderPath?.let { File(folderPath).prettyName },
+            folderName = resolveAlbumDisplayName(albumId = folderPath),
             preferences = preferencesRepository.applicationPreferences.value,
         ),
     )
@@ -113,6 +118,8 @@ class MediaPickerViewModel(
             is MediaPickerAction.OnNavigateUpClick -> output.navigateUp()
 
             is MediaPickerAction.OnPlayVideo -> output.playVideo(action.uri)
+
+            is MediaPickerAction.OnPlayVideoInAlbum -> playVideoInAlbum(action.video)
 
             is MediaPickerAction.OnFolderClick -> output.openFolder(action.folderPath)
 
@@ -198,9 +205,29 @@ class MediaPickerViewModel(
         }
         mediaCollectJob = viewModelScope.launch {
             launch {
-                getSortedMediaUseCase(folderPath).collect { media ->
-                    stateInternal.update {
-                        it.copy(mediaDataState = DataState.Success(value = media))
+                getSortedVideosUseCase(folderPath = null).collect { allVideos ->
+                    if (folderPath == null) {
+                        val gallery = buildAlbumGallery(videos = allVideos)
+                        stateInternal.update {
+                            it.copy(
+                                albumGalleryData = gallery,
+                                mediaDataState = DataState.Success(
+                                    value = MediaHolder(videos = allVideos),
+                                ),
+                            )
+                        }
+                    } else {
+                        val albumVideos = filterVideosForAlbum(
+                            videos = allVideos,
+                            albumId = folderPath,
+                        )
+                        stateInternal.update {
+                            it.copy(
+                                mediaDataState = DataState.Success(
+                                    value = MediaHolder(videos = albumVideos),
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -209,6 +236,20 @@ class MediaPickerViewModel(
                     stateInternal.update { it.copy(recentlyPlayedVideo = recentlyPlayed) }
                 }
             }
+        }
+    }
+
+    private fun playVideoInAlbum(video: Video) {
+        val albumVideos = (stateInternal.value.mediaDataState as? DataState.Success)
+            ?.value
+            ?.videos
+            .orEmpty()
+        val uris = albumVideos.map { it.uriString.toUri() }
+        val startUri = video.uriString.toUri()
+        if (uris.isNotEmpty() && uris.contains(startUri)) {
+            output.playVideoWithQueue(uris, startUri)
+        } else {
+            output.playVideo(startUri)
         }
     }
 
@@ -595,6 +636,7 @@ data class MediaPickerUiState(
     val folderName: String?,
     val refreshing: Boolean = false,
     val recentlyPlayedVideo: Video? = null,
+    val albumGalleryData: AlbumGalleryData = AlbumGalleryData(),
     val mediaDataState: DataState<MediaHolder?> = DataState.Loading,
     val preferences: ApplicationPreferences = ApplicationPreferences(),
     val mediaInfo: dev.anilbeesetti.nextplayer.core.model.MediaInfo? = null,
@@ -635,6 +677,7 @@ sealed interface HideFlowState {
 sealed interface MediaPickerAction {
     data object OnNavigateUpClick : MediaPickerAction
     data class OnPlayVideo(val uri: Uri) : MediaPickerAction
+    data class OnPlayVideoInAlbum(val video: Video) : MediaPickerAction
     data class OnFolderClick(val folderPath: String) : MediaPickerAction
     data object OnSettingsClick : MediaPickerAction
     data object OnSearchClick : MediaPickerAction

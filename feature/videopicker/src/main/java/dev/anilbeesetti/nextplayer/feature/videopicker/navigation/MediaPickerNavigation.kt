@@ -22,6 +22,9 @@ fun EntryProviderScope<NavKey>.mediaPickerEntry(
     onNavigateUp: () -> Unit,
     onPlayVideo: (uri: Uri) -> Unit,
     onPlayVideos: (uris: List<Uri>) -> Unit,
+    onPlayVideoWithQueue: (uris: List<Uri>, startUri: Uri) -> Unit = { _, startUri ->
+        onPlayVideo(startUri)
+    },
     onFolderClick: (folderPath: String) -> Unit,
     onSettingsClick: () -> Unit,
     onSearchClick: () -> Unit,
@@ -32,6 +35,7 @@ fun EntryProviderScope<NavKey>.mediaPickerEntry(
             navigateUp = onNavigateUp,
             playVideo = onPlayVideo,
             playVideos = onPlayVideos,
+            playVideoWithQueue = onPlayVideoWithQueue,
             openFolder = onFolderClick,
             openSettings = onSettingsClick,
             openSearch = onSearchClick,

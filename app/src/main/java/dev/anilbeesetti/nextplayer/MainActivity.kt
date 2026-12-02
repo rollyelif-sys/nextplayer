@@ -196,7 +196,7 @@ class MainActivity : FragmentActivity() {
 
                     val topLevelFabStates =
                         remember { mutableStateMapOf<String, TopLevelFabState>() }
-                    var showTopLevelBottomBar by remember { mutableStateOf(value = true) }
+                    var showTopLevelBottomBar by remember { mutableStateOf(value = false) }
                     NavigationLayout(
                         state = navState,
                         fabStates = topLevelFabStates,
@@ -289,9 +289,7 @@ fun NavigationLayout(
     val showNavRail = windowSizeClass.isWidthAtLeastBreakpoint(
         WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
     )
-    val showNavigation =
-        state.currentStack.lastOrNull()?.let { state.topLevelContentKeys.contains(element = it) } ==
-            true
+    val showNavigation = false
     val selectedFabState = state.destinations[state.selectedIndex].fabKey?.let(
         block = fabStates::get,
     )
